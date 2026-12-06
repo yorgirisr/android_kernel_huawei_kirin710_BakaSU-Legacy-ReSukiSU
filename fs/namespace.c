@@ -1650,6 +1650,27 @@ out:
 	return retval;
 }
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)
+/*
+ * ReSukiSU runs the unmount from task_work with the trusted credentials.
+ * Linux 4.9 has no path_umount() helper, so expose the equivalent operation
+ * over an already-resolved mount path.
+ */
+int ksu_path_umount_compat(struct path *path, int flags)
+{
+        struct mount *mnt;
+
+        if (!path || !path->mnt || path->dentry != path->mnt->mnt_root)
+                return -EINVAL;
+
+        mnt = real_mount(path->mnt);
+        if (!check_mnt(mnt))
+                return -EINVAL;
+
+        return do_umount(mnt, flags);
+}
+#endif
+
 /*
  * __detach_mounts - lazily unmount all mounts on the specified dentry
  *
