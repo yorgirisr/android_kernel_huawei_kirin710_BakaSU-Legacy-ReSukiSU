@@ -41,6 +41,13 @@
 3. `drivers/block/loop.c`：拒绝 `LOOP_SET_DIRECT_IO`，强制 Droidspaces 走 buffered
    loop。原因：F2FS 后备文件上的 direct I/O 对 ext4 读取 superblock 的小块非对齐
    读返回 EIO，导致 `mount ... Invalid argument`。
+4. `ReSukiSU/kernel/supercalls.c` + `throne_tracker.c`：修复管理器掉 root。
+   - Manager 每次 prctl 探测都会安装一个新的 `[ksu_driver]` fd（实测 1002 个），
+     改为进程内已有 fd 时跳过；
+   - reboot 调试兜底不再把任意 uid 提升为 manager（曾把 uid 0 写成 manager，
+     导致真正的 Manager uid 10132 被 `permission denied`）；
+   - packages.list 解析为空时不再误清除 manager uid；
+   - Manager APK 通过 prctl 时可以修正被写错的 manager uid。
 
 ## 3. 构建（WSL）
 
@@ -97,10 +104,9 @@ Sandboxing 均 ✓；new mount API ✗（4.9 正常）；macvlan、CPU 限额 �
 - pids 限额未生效（vendor `HW_CGROUP_PIDS`）。
 - 无 CFS CPU 带宽限额、无 SysV IPC；macvlan/gateway 未验证。
 - 容器内 VPN 需要 `/dev/net/tun` 节点（`mknod /dev/net/tun c 10 200`）。
-- 观察：一次重度测试后 ReSukiSU 管理器显示掉 root，重启恢复；dmesg 里有
-  `Failed to open directory: /data/app, err: -13`（EMUI SELinux 下 Manager
-  发现失败），属既有 KernelSU/EMUI 问题，与本内核选项无直接关联。若复现，
-  建议在重启前抓 `dmesg`/`logcat`。
+- 管理器掉 root：已定位为 manager uid 被 reboot 调试兜底写成 uid 0，
+  以及 prctl bootstrap 的 fd 泄漏（一个进程 1002 个 `[ksu_driver]` fd）。
+  修复见补丁 4（safe8 测试镜像）。若仍复现，请在重启前抓 `dmesg`/`logcat`。
 
 ## 6. 回退
 

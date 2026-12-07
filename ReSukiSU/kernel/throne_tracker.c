@@ -511,7 +511,12 @@ uid_ready:
         }
     }
 
-    if (!manager_exist && locked_manager_uid != KSU_INVALID_UID) {
+    /*
+     * An empty list can also mean a partial read of packages.list on this
+     * EMUI build.  Do not drop a valid manager UID in that case.
+     */
+    if (!manager_exist && !list_empty(&uid_list) &&
+        locked_manager_uid != KSU_INVALID_UID) {
         pr_info("Manager APK removed, unlock previous UID: %d\n",
                 locked_manager_uid);
         ksu_invalidate_manager_uid();
