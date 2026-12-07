@@ -38,9 +38,9 @@
 
 ## 🔭 未来计划
 
-本仓库目前仅完成了对新版 BakaSU 的适配。
+本仓库目前完成了对新版 BakaSU 的适配。
 
-已打打算参照 [xixiaobei-bei大佬的方案](https://github.com/xixiaobei-bei/KernelSU_on_Huawei) 移植 DroidSpaces
+已参照 [xixiaobei-bei大佬的方案](https://github.com/xixiaobei-bei/KernelSU_on_Huawei) 在 `DroidSpaces-OSS` 分支上完成 DroidSpaces 的内核侧适配（内核配置 + 上游 non-GKI 补丁），构建脚本与说明见 [docs/DROIDSPACES_NOVA3I.md](docs/DROIDSPACES_NOVA3I.md)。真机刷写与运行时验证尚未完成。
 
 因机型过于老旧，暂不考虑适配SUSFS。
 
