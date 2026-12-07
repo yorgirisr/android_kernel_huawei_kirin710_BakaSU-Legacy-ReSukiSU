@@ -26,13 +26,14 @@ make ARCH=arm64 O=out HOSTCFLAGS=-fcommon -j"$jobs"
 # anything that resizes task_struct/struct page/struct sock/net_device must
 # stay off (see docs/DROIDSPACES_NOVA3I.md).
 required="NAMESPACES PID_NS UTS_NS IPC_NS POSIX_MQUEUE USER_NS \
-NET_NS VETH MEMCG MEMCG_SWAP \
+NET_NS VETH BRIDGE BRIDGE_NETFILTER MEMCG MEMCG_SWAP \
 CGROUPS CGROUP_DEVICE CGROUP_FREEZER DEVTMPFS OVERLAY_FS TMPFS_XATTR \
 NETFILTER NF_NAT IP_NF_TARGET_MASQUERADE IP6_NF_NAT BLK_DEV_LOOP EXT4_FS"
-# BRIDGE/BRIDGE_NETFILTER/MACVLAN/CGROUP_NET_PRIO panicked the EMUI kernel
-# during the safe2 bisect; CFS_BANDWIDTH and SYSVIPC are still untested.
-forbidden="SYSVIPC BRIDGE BRIDGE_NETFILTER MACVLAN CGROUP_NET_PRIO \
-CFS_BANDWIDTH CGROUP_PIDS"
+# MACVLAN and CGROUP_NET_PRIO are untested, CFS_BANDWIDTH/SYSVIPC are
+# untested. HW_NETFILTER_MODULE must stay off while NET_NS is on: its
+# precompiled assembly uses struct sock offsets from the stock config.
+forbidden="SYSVIPC MACVLAN CGROUP_NET_PRIO CFS_BANDWIDTH CGROUP_PIDS \
+HW_NETFILTER_MODULE"
 
 missing=0
 for sym in $required; do

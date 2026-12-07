@@ -4601,7 +4601,11 @@ CONFIG_HW_WIFI=y
 # CONFIG_HW_WIFI_RSSI is not set
 CONFIG_HUAWEI_MSS_AUTO_CHANGE=y
 CONFIG_HW_SYN_LINEAR_RETRY=y
-CONFIG_HW_NETFILTER_MODULE=y
+# Huawei ships nf_hw_hook.S as precompiled assembly with hardcoded struct
+# sock offsets (sk_socket at 744). CONFIG_NET_NS moves sk_socket to 752,
+# so the old offset dereferences garbage and panics in
+# net_hw_hook_localout. Disable the ad-filter/download-monitor module.
+# CONFIG_HW_NETFILTER_MODULE is not set
 # CONFIG_HW_COMMSTAT is not set
 CONFIG_HW_QTAGUID_PID=y
 CONFIG_HW_DPIMARK_MODULE=y
@@ -5778,8 +5782,8 @@ CONFIG_NF_CONNTRACK_IPV4=y
 CONFIG_NF_NAT_IPV4=y
 CONFIG_IP_NF_NAT=y
 CONFIG_VETH=y
-# CONFIG_BRIDGE is not set
-# CONFIG_BRIDGE_NETFILTER is not set
+CONFIG_BRIDGE=y
+CONFIG_BRIDGE_NETFILTER=y
 # CONFIG_MACVLAN is not set
 
 # IPv6 NAT (NAT66); stock options only

@@ -1332,16 +1332,16 @@ static int loop_set_capacity(struct loop_device *lo, struct block_device *bdev)
 
 static int loop_set_dio(struct loop_device *lo, unsigned long arg)
 {
-	int error = -ENXIO;
-	if (lo->lo_state != Lo_bound)
-		goto out;
-
-	__loop_update_dio(lo, !!arg);
-	if (lo->use_dio == !!arg)
-		return 0;
-	error = -EINVAL;
- out:
-	return error;
+	/*
+	 * nova3i workaround: direct I/O on the F2FS-backed sparse rootfs image
+	 * fails with EIO for the small, unaligned reads ext4 issues while
+	 * reading its superblock, so Droidspaces cannot loop-mount the image.
+	 * Report direct I/O as unsupported and let callers fall back to the
+	 * buffered loop path, which works on this vendor kernel.
+	 */
+	(void)lo;
+	(void)arg;
+	return -EINVAL;
 }
 
 static int lo_ioctl(struct block_device *bdev, fmode_t mode,

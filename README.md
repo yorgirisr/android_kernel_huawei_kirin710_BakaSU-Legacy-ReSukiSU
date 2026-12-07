@@ -40,7 +40,7 @@
 
 本仓库目前完成了对新版 BakaSU 的适配。
 
-已参照 [xixiaobei-bei大佬的方案](https://github.com/xixiaobei-bei/KernelSU_on_Huawei) 在 `DroidSpaces-OSS` 分支上完成 DroidSpaces 的内核侧适配，并在真机验证：NAT（bridgeless veth）、内存/swap 限额、进程数限制、CPU 绑定和 user namespace 沙箱均可用。构建脚本、bisect 记录与限制说明见 [docs/DROIDSPACES_NOVA3I.md](docs/DROIDSPACES_NOVA3I.md)。
+已参照 [xixiaobei-bei大佬的方案](https://github.com/xixiaobei-bei/KernelSU_on_Huawei) 在 `DroidSpaces-OSS` 分支上完成 DroidSpaces 的内核侧适配，并在真机验证：容器（systemd）、NAT、bridge、内存/swap 限额、CPU 绑定、user namespace 沙箱可用，容器内 Docker 可运行（需 cgroup v1）。构建脚本、bisect 记录与限制说明见 [docs/DROIDSPACES_NOVA3I.md](docs/DROIDSPACES_NOVA3I.md)。
 
 因机型过于老旧，暂不考虑适配SUSFS。
 
