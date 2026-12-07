@@ -1001,23 +1001,67 @@ static bool ksu_register_debug_manager_for_caller(void)
 }
 #endif
 
+static const struct file_operations anon_ksu_fops;
+
+/*
+ * The Manager probes prctl on every binder transaction.  Without this check
+ * the bootstrap path installed one [ksu_driver] anon fd per probe and the
+ * Manager process ended up with thousands of leaked descriptors.
+ */
+static bool ksu_process_has_driver_fd(void)
+{
+    struct files_struct *files = current->files;
+    struct fdtable *fdt;
+    unsigned int i;
+    bool found = false;
+
+    if (!files)
+        return false;
+
+    spin_lock(&files->file_lock);
+    fdt = files_fdtable(files);
+    for (i = 0; i < fdt->max_fds; i++) {
+        struct file *f = fdt->fd[i];
+
+        if (f && f->f_op == &anon_ksu_fops) {
+            found = true;
+            break;
+        }
+    }
+    spin_unlock(&files->file_lock);
+    return found;
+}
+
 int ksu_handle_prctl_bootstrap(int option)
 {
 #ifdef CONFIG_KSU_DEBUG
+    uid_t uid;
+
     if (option != KERNEL_SU_OPTION)
         return 0;
 
-    if (!ksu_is_manager_uid_valid())
-        ksu_set_manager_uid(current_uid().val);
+    uid = current_uid().val;
+
+    /*
+     * The manager UID is cleared when the package scan comes back empty and
+     * could be overwritten by an unrelated root caller.  Let the real Manager
+     * APK repair the slot, and otherwise only fill an empty slot.
+     */
+    if (ksu_debug_is_manager_package_uid(uid))
+        ksu_set_manager_uid(uid);
+    else if (!ksu_is_manager_uid_valid())
+        ksu_set_manager_uid(uid);
 
     /*
      * The 4.x Manager probes the legacy prctl interface before it has a KSU
      * driver fd.  EMUI's seccomp policy blocks its reboot-based installation
      * path, so provide the fd directly from the already-allowed prctl call.
      */
-    ksu_install_fd();
-    pr_alert("KSU prctl bootstrap: installed driver fd for uid=%d pid=%d\n",
-         current_uid().val, current->pid);
+    if (!ksu_process_has_driver_fd()) {
+        ksu_install_fd();
+        pr_alert("KSU prctl bootstrap: installed driver fd for uid=%d pid=%d\n",
+             uid, current->pid);
+    }
     return 1;
 #else
     return 0;
@@ -1033,11 +1077,11 @@ int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user 
 
 #ifdef CONFIG_KSU_DEBUG
     if (!ksu_is_manager_uid_valid()) {
-        if (!ksu_register_debug_manager_for_caller()) {
-            ksu_set_manager_uid(current_uid().val);
-            pr_alert("KSU debug caller promoted to manager: uid=%d\n",
-                 ksu_get_manager_uid());
-        }
+        if (ksu_register_debug_manager_for_caller())
+            pr_alert("KSU debug manager registered from reboot caller\n");
+        else
+            pr_info("sys_reboot: manager UID invalid, caller uid=%d not promoted\n",
+                    current_uid().val);
     }
     pr_info("sys_reboot: intercepted call! magic: 0x%x id: %d\n", magic1, magic2);
 #endif
