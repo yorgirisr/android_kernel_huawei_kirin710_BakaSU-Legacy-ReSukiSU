@@ -9,6 +9,7 @@
 #include "app_profile.h"
 #include "klog.h"
 #include "ksud.h"
+#include "selinux/selinux.h"
 #include "sucompat.h"
 
 #ifdef CONFIG_KSU_DEBUG
@@ -55,6 +56,23 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 	filename = *filename_ptr;
 	if (IS_ERR_OR_NULL(filename) || unlikely(!filename->name))
 		return 0;
+
+	/*
+	 * init starts ksud with `exec u:r:su:s0 root -- /data/adb/ksud ...`.
+	 * /data is mounted nosuid, and SELinux refuses an init -> su domain
+	 * change on a nosuid mount unless the task is already in the su domain
+	 * (check_nnp_nosuid() -> security_bounded_transition() -> -EACCES).
+	 * Tracepoint builds handle this in ksu_handle_init_mark_tracker(), but
+	 * CONFIG_KSU_MANUAL_HOOK compiles that branch out, so do it here before
+	 * do_execveat_common() reaches selinux_bprm_set_creds().
+	 */
+	if (!strcmp(filename->name, ksud) && current->pid != 1 &&
+	    is_init(current_cred())) {
+		pr_info("init exec ksud: escape to su domain, pid %d\n",
+			current->pid);
+		escape_to_root_for_init();
+		return 0;
+	}
 
 	if (memcmp(filename->name, su, sizeof(su)))
 		return 0;
