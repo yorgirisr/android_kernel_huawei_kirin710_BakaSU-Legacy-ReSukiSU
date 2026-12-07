@@ -5,89 +5,88 @@
 [Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS) 所需的内核特性。
 
 - 基线分支：`resukisu-4.1.0`（commit `83426c54a`）
-- 目标设备：INE-TL00 / INE-LX1R
-- 内核版本：Linux 4.9.148（banner 显示 `4.9.148+`）
-- 当前状态：**第一版全量配置刷机后反复重启（无法进入系统）**；已改为
-  ABI 安全的 `safe1` 配置并构建出测试镜像，**等待真机验证**。
+- 目标设备：INE-TL00 / INE-LX1R（当前测试机固件 `9.1.0.239(C01E80R1P7)`）
+- 内核版本：Linux 4.9.148（banner `4.9.148+`）
 
-## 1. 第一版镜像 bootloop 的原因分析
+## 1. 当前状态（2026-12-07）
 
-第一版镜像启用了 Droidspaces 文档里的全套选项，其中这些会改变核心结构体
-的布局：
+| 镜像 | 配置 | 结果 |
+|------|------|------|
+| 首版 `DroidSpaces-*.img` | 全量选项（含 SYSVIPC/MEMCG/NET_NS/CFS） | **bootloop**，已定位为内核 panic |
+| `safe1` | 只保留 ABI 安全项 | **已刷入，正常开机并稳定运行**；Droidspaces `check` 全部 MUST HAVE 通过 |
+| `safe2`（netns 组） | safe1 + NET_NS/VETH/BRIDGE/MACVLAN | 已构建，待真机验证 |
 
-| 选项 | 改变的结构体 |
-|------|--------------|
-| `CONFIG_SYSVIPC` | `task_struct` 增加 `sysvsem` / `sysvshm` 字段 |
-| `CONFIG_MEMCG` + `MEMCG_SWAP` | `struct page` 增加 `mem_cgroup` 指针，`mm_struct` 等变大 |
-| `CONFIG_NET_NS` | `struct sock`（`skc_net`）与 `struct net_device`（`nd_net`）变大 |
-| `CONFIG_CGROUP_NET_PRIO` | `struct net_device` 增加 `priomap` |
-| `CONFIG_CFS_BANDWIDTH` | `task_group` / `cfs_rq` 变大 |
+`safe1` 上 Droidspaces v7.3.0 可以在 **host 网络模式** 下运行容器；暂时没有
+NAT/macvlan、内存/CPU 限额和 SysV IPC。
 
-Droidspaces 文档说“非 GKI 内核没有 ABI 需要保护”，前提是**整机所有内核模块
-都从同一份源码重新编译**。EMUI 的 vendor 分区里还有华为预编译的模块（GPU、
-相机等），它们是按原厂结构体偏移编译的。偏移一变，模块加载或访问
-`task_struct` / `struct page` / `net_device` 时就会崩溃，表现就是反复重启。
+## 2. 首版 bootloop 的定位（pstore 证据）
 
-这与 Droidspaces 官方文档对 GKI 的警告是同一个问题：
-<https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Kernel-Configuration.md>
+刷回可启动内核后，从 `/sys/fs/pstore/dmesg-ramoops-0` 读到首版内核的 panic：
 
-因此 `safe1` 只保留**不改变上述结构体布局**的选项。
+```
+omx@1.0-service: Unable to handle kernel paging request at virtual address 6b16cbcb02b000
+Internal error: Oops: 96000004 [#1] PREEMPT SMP
+PC is at __kmalloc_track_caller+0xbc/0x330
+Kernel panic - not syncing: Fatal exception
+```
 
-> 说明：这是目前最合理的解释，还需要真机日志确认。若 `safe1` 仍 bootloop，
-> 下一步再逐项排除命名空间/补丁。
+这是内核 slab/kmalloc 路径上的内存损坏，不是分区、SELinux 或刷机方式的问题。
 
-## 2. 改动概览
+同时确认：
 
-| 文件 | 改动 |
-|------|------|
-| `arch/arm64/configs/Nova3i_Kirin710_KSU_defconfig` | 追加 ABI 安全的 DroidSpaces 选项 |
-| `net/netfilter/xt_qtaguid.c` | 上游 non-GKI 补丁 01：容器 veth 上读 iface stat 不再 panic |
-| `kernel/cgroup.c` | 上游 non-GKI 补丁 02（4.9 移植）：`noprefix` cgroup v1 增加带前缀别名 |
-| `build_droidspaces_wsl.sh` | 编译 + 配置校验（含 ABI 黑名单）+ 打包 |
-| `docs/DROIDSPACES_NOVA3I.md` | 本文档 |
+- `Modules linked in:` 为空；
+- `/vendor/lib/modules` 里只有本仓库编译的 `hisi_dummy_ko.ko`，
+  **没有华为预编译模块**。
 
-只改了 Nova3i 的 defconfig，其他机型 defconfig 未动。
+所以之前“预编译 vendor 模块 ABI 偏移”的推断不成立。首版全量配置里最可疑的是
+`CONFIG_MEMCG`：它会改变 `struct page` / `mm_struct` 并启用 memcg kmem 缓存，
+而 panic 恰好发生在 kmalloc 的 memcg 缓存选择路径上。`safe1` 去掉 MEMCG 后
+稳定运行，也支持这一判断（仍需一次单独的 MEMCG 回归测试确认）。
 
-## 3. `safe1` defconfig
+## 3. `safe1` 配置
 
-### 3.1 启用（不改变核心结构体布局）
+### 3.1 启用
 
 | 类别 | 选项 |
 |------|------|
-| IPC | `SYSCTL`, `POSIX_MQUEUE`（`IPC_NS` 依赖 `SYSVIPC \|\| POSIX_MQUEUE`，选不改 `task_struct` 的 mqueue） |
+| IPC | `SYSCTL`, `POSIX_MQUEUE`（`IPC_NS` 依赖 `SYSVIPC \|\| POSIX_MQUEUE`） |
 | 命名空间 | `NAMESPACES`, `PID_NS`, `UTS_NS`, `IPC_NS`, `USER_NS` |
 | Seccomp | `SECCOMP`, `SECCOMP_FILTER`（原本已开） |
 | Cgroup | `CGROUPS`, `CGROUP_DEVICE`, `CGROUP_SCHED`, `FAIR_GROUP_SCHED`, `CGROUP_FREEZER`, `CPUSETS`, `CGROUP_CPUACCT` |
 | 文件系统 | `DEVTMPFS`, `OVERLAY_FS`, `TMPFS_POSIX_ACL`, `TMPFS_XATTR`（原本已开） |
 | 固件 | `FW_LOADER`, `FW_LOADER_USER_HELPER`（原本已开） |
-| 网络 | 保持原厂 netfilter/iptables/NAT 能力，另加 UFW/fail2ban 所需 match/target |
+| 网络 | 原厂 netfilter/iptables/NAT + UFW/fail2ban 所需 match/target |
 | 稀疏镜像 | `BLK_DEV_LOOP`, `EXT4_FS`（原本已开） |
-| 其他 | `ANDROID_PARANOID_NETWORK` 关闭（容器内 DHCP/DNS 需要）；qtaguid 保持开启（xt_owner 必须关闭） |
+| 其他 | `ANDROID_PARANOID_NETWORK` 关闭；qtaguid 保持开启，xt_owner 必须关闭 |
 
-`pids` 控制器由华为 vendor 已启用的 `CONFIG_HW_CGROUP_PIDS` 提供
-（`pids.max` / `pids.current`），不能再开标准 `CONFIG_CGROUP_PIDS`。
+`pids` 控制器由 vendor 已启用的 `CONFIG_HW_CGROUP_PIDS` 提供。
 
-### 3.2 关闭（ABI 风险）
+### 3.2 暂未启用
 
 `SYSVIPC`、`MEMCG`、`MEMCG_SWAP`、`CFS_BANDWIDTH`、`NET_NS`、`VETH`、
-`BRIDGE`、`BRIDGE_NETFILTER`、`MACVLAN`、`CGROUP_NET_PRIO`、`CGROUP_PIDS`。
+`BRIDGE`、`MACVLAN`、`CGROUP_NET_PRIO`、`CGROUP_PIDS`。
 
-代价：
+## 4. 真机验证结果（safe1）
 
-- 只能先用 **host 网络模式**（`NET_NS` 关闭，NAT/macvlan 不可用）；
-- 没有内存 / CPU 带宽限制（`MEMCG`、`CFS_BANDWIDTH` 关闭）；
-- 没有 SysV IPC（信号量/共享内存），部分容器内软件可能报错。
+Droidspaces v7.3.0 `droidspaces check`：
 
-## 4. 内核补丁
+- `[MUST HAVE]` 全部通过：root、Linux ≥ 3.10、PID/mount/UTS/IPC 命名空间、
+  `pivot_root`、`/proc`、`/sys`、seccomp。
+- `[RECOMMENDED]` 通过：epoll、signalfd、PTY、devpts、loop、ext4、
+  cgroup v2、cgroup namespace、devtmpfs；`new mount API` ✗（4.9 正常）。
+- `[OPTIONAL]` 通过：FUSE、OverlayFS、IPv6 NAT、swap limit、CPU 用量统计、
+  进程数限制（vendor pids）、CPU 绑定、Sandboxing（user namespaces）。
+- `[OPTIONAL]` 缺失：TUN/TAP（`CONFIG_TUN=y`，但 `/dev/net/tun` 节点不存在，
+  属 userspace 节点问题）、NET_NS/bridge/veth/macvlan、内存限额、CPU 限额。
+
+## 5. 内核补丁
 
 1. `net/netfilter/xt_qtaguid.c`：容器 veth 删除后，对非 active 接口不再调用
    `dev_get_stats()`，避免内核 panic。
-2. `kernel/cgroup.c`：以 `noprefix` 挂载的 cgroup v1 额外创建带控制器前缀的
-   别名文件，供 LXC/Droidspaces 按 `memory.limit_in_bytes` 这类名字访问。
-   4.9 的 `cgroup_add_file()` 没有 4.13+ 的 `cgroup_file_kn_lock` 代码块，
-   补丁按 4.9 结构插入。
+2. `kernel/cgroup.c`：`noprefix` 挂载的 cgroup v1 额外创建带控制器前缀的别名
+   文件（4.9 版 `cgroup_add_file()` 移植）。
 
-## 5. 构建（WSL）
+## 6. 构建（WSL）
 
 ```bash
 cd /home/sorado/nova3i-kirin710-bakasu/android_kernel_huawei_kirin710_BakaSU-Legacy-ReSukiSU
@@ -95,59 +94,40 @@ git switch DroidSpaces-OSS
 BUILD_JOBS=16 ./build_droidspaces_wsl.sh
 ```
 
-脚本会建立 `drivers/kernelsu` 软链接、编译、校验配置（required + ABI 黑名单），
-再打包：
+产物（git-ignored）：
 
 - `Kirin710_EMUI_9.1.0_DroidSpaces-enforcing.img`
 - `Kirin710_EMUI_9.1.0_DroidSpaces-permissive.img`
 
-已验证的测试镜像（`safe1`）：
+测试镜像：
 
-- `Kirin710_EMUI_9.1.0_DroidSpaces-safe1-permissive.img`
-- 大小 13,129,728 字节
-- sha256 `45eefc1d8f896374b510ba09dd9b3043a14afbb58f2e09767323588c221aa85b`
+| 镜像 | 大小 | sha256 |
+|------|------|--------|
+| `Kirin710_EMUI_9.1.0_DroidSpaces-safe1-permissive.img` | 13,129,728 | `45eefc1d8f896374b510ba09dd9b3043a14afbb58f2e09767323588c221aa85b` |
+| `Kirin710_EMUI_9.1.0_DroidSpaces-safe2-netns-permissive.img` | 13,199,360 | `81b80958fbc1d25abee67527632d70074877460f602f5ea4aeca0d8ea0534ba6` |
 
-## 6. 真机验证
-
-1. 先刷 `...-safe1-permissive.img` 到 boot 分区，确认能正常开机。
-2. 若仍 bootloop：
-   - 立即回退到 `Kirin710_EMUI_9.1.0_ReSukiSU-permissive.img`；
-   - 保留现场日志（见下），不要断电太久，ramoops 可能还在。
-3. 开机后安装 Droidspaces APK/后端，运行 *Check Requirements*：
-   - `[MUST HAVE]` 应通过：root、Linux ≥ 3.10、PID/mount/UTS/IPC 命名空间、
-     `pivot_root`、`/proc`、`/sys`、seccomp；
-   - `cgroup2`、`new mount API` 在 4.9 上显示 ✗ 属正常；
-   - 网络命名空间、memcg 会显示缺失（本配置的预期结果）。
-4. 用 **host 网络模式** 启动一个 Debian/Alpine 容器，验证 PID 1、`/proc`、
-   `pivot_root`、overlay 易失模式、稀疏镜像。
-
-### 抓取 bootloop 日志
-
-刷回可启动内核后，尽快（不要断电）在 WSL 里执行：
-
-```bash
-adb shell su -c 'ls -l /sys/fs/pstore'
-adb shell su -c 'cat /sys/fs/pstore/console-ramoops*' > pstore.txt
-adb shell su -c 'ls -l /vendor/lib/modules'
-adb shell getprop ro.build.display.id
-```
-
-`/vendor/lib/modules` 是否存在预编译 `.ko` 是判断 ABI 结论的关键。
+> 首版全量镜像（`13,264,896` 字节）已删除，请勿再刷。
 
 ## 7. 后续增量计划
 
-先确认 `/vendor/lib/modules`：
+1. **safe2**：加回 `NET_NS`/`VETH`/`BRIDGE`/`BRIDGE_NETFILTER`/`MACVLAN`/
+   `CGROUP_NET_PRIO`，目标打通 `--net=nat` 与 macvlan。
+2. **safe3**：单独加回 `MEMCG`/`MEMCG_SWAP`，验证 panic 是否复现。
+   若复现，说明该 vendor 内核与 memcg 不兼容，保持无内存限额。
+3. **safe4**：单独加回 `CFS_BANDWIDTH`（CPU 限额）。
+4. **safe5**：按需加回 `SYSVIPC`。
 
-- **没有预编译模块**：可以逐组加回并测试，每次只加一组：
-  1. `MEMCG` + `MEMCG_SWAP`；
-  2. `NET_NS` + `VETH` + `BRIDGE`（NAT/macvlan 再单独测）；
-  3. `SYSVIPC`（注意 `task_struct` 变化）。
-- **有预编译模块**：这些选项不能安全启用。要么放弃对应功能（host 网络、
-  无资源限制），要么为 vendor 模块重建/做 kABI padding（工作量大、风险高）。
+每次只加一组；保留可启动的 `ReSukiSU` 镜像用于回退。
 
-每次测试保留可启动的 `ReSukiSU` 镜像用于回退。
+## 8. 已知限制
 
-## 8. 回退
+- 当前为 host 网络模式；NAT/macvlan 待 safe2 验证。
+- 无内存/CPU 限额（MEMCG/CFS 未启用）。
+- 无 SysV IPC。
+- `/dev/net/tun` 节点缺失（`CONFIG_TUN=y`），容器内 VPN 需要自行创建节点。
+- 4.9 无 new mount API，systemd 259+ 会走 seccomp 回退。
+
+## 9. 回退
 
 ```bash
 git switch resukisu-4.1.0     # 只有 ReSukiSU 4.1.0 的分支
@@ -155,5 +135,11 @@ git switch EMUI9.1.0          # 未集成 ReSukiSU 的原始内核
 ```
 
 刷机回退使用仓库根目录的
-`Kirin710_EMUI_9.1.0_ReSukiSU-enforcing.img` / `-permissive.img`
-（本分支没有重新生成这两个基线镜像）。
+`Kirin710_EMUI_9.1.0_ReSukiSU-enforcing.img` / `-permissive.img`。
+
+## 10. 变更记录
+
+- `8505132d8` 首版全量配置（bootloop，仅历史记录）
+- `d5ad0ca81` 构建脚本与文档
+- `98d88e357` 收敛为 `safe1`（ABI 安全子集）
+- 本次提交：`docs` 更新 pstore 定位与真机验证结果
