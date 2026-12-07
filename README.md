@@ -40,7 +40,7 @@
 
 本仓库目前完成了对新版 BakaSU 的适配。
 
-已参照 [xixiaobei-bei大佬的方案](https://github.com/xixiaobei-bei/KernelSU_on_Huawei) 在 `DroidSpaces-OSS` 分支上进行 DroidSpaces 的内核侧适配。首版全量配置刷入后反复重启（EMUI 预编译模块的结构体 ABI 偏移问题），现已收敛为 ABI 安全的 `safe1` 配置（可用 host 网络模式，暂不含 netns/memcg/SysV IPC），构建脚本与说明见 [docs/DROIDSPACES_NOVA3I.md](docs/DROIDSPACES_NOVA3I.md)。真机验证仍在进行。
+已参照 [xixiaobei-bei大佬的方案](https://github.com/xixiaobei-bei/KernelSU_on_Huawei) 在 `DroidSpaces-OSS` 分支上完成 DroidSpaces 的内核侧适配，并在真机验证：NAT（bridgeless veth）、内存/swap 限额、进程数限制、CPU 绑定和 user namespace 沙箱均可用。构建脚本、bisect 记录与限制说明见 [docs/DROIDSPACES_NOVA3I.md](docs/DROIDSPACES_NOVA3I.md)。
 
 因机型过于老旧，暂不考虑适配SUSFS。
 

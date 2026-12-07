@@ -5725,8 +5725,8 @@ CONFIG_UTS_NS=y
 CONFIG_IPC_NS=y
 # Allow Sandboxing (user namespaces do not change cred/task layout)
 CONFIG_USER_NS=y
-# ABI: changes struct sock and net_device
-# CONFIG_NET_NS is not set
+# safe2b: NET_NS + VETH (bridgeless NAT)
+CONFIG_NET_NS=y
 
 # Seccomp support
 CONFIG_SECCOMP=y
@@ -5741,8 +5741,8 @@ CONFIG_CGROUP_FREEZER=y
 CONFIG_CPUSETS=y
 CONFIG_CGROUP_CPUACCT=y
 # CONFIG_CGROUP_NET_PRIO is not set
-# CONFIG_MEMCG is not set
-# CONFIG_MEMCG_SWAP is not set
+CONFIG_MEMCG=y
+CONFIG_MEMCG_SWAP=y
 # CONFIG_CFS_BANDWIDTH is not set
 # NOTE: the v1 "pids" controller comes from CONFIG_HW_CGROUP_PIDS already
 # enabled by the vendor tree (pids.max/pids.current).
@@ -5777,7 +5777,7 @@ CONFIG_IP_MULTIPLE_TABLES=y
 CONFIG_NF_CONNTRACK_IPV4=y
 CONFIG_NF_NAT_IPV4=y
 CONFIG_IP_NF_NAT=y
-# CONFIG_VETH is not set
+CONFIG_VETH=y
 # CONFIG_BRIDGE is not set
 # CONFIG_BRIDGE_NETFILTER is not set
 # CONFIG_MACVLAN is not set

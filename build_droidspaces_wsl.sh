@@ -26,10 +26,13 @@ make ARCH=arm64 O=out HOSTCFLAGS=-fcommon -j"$jobs"
 # anything that resizes task_struct/struct page/struct sock/net_device must
 # stay off (see docs/DROIDSPACES_NOVA3I.md).
 required="NAMESPACES PID_NS UTS_NS IPC_NS POSIX_MQUEUE USER_NS \
+NET_NS VETH MEMCG MEMCG_SWAP \
 CGROUPS CGROUP_DEVICE CGROUP_FREEZER DEVTMPFS OVERLAY_FS TMPFS_XATTR \
 NETFILTER NF_NAT IP_NF_TARGET_MASQUERADE IP6_NF_NAT BLK_DEV_LOOP EXT4_FS"
-forbidden="SYSVIPC MEMCG MEMCG_SWAP NET_NS VETH BRIDGE BRIDGE_NETFILTER \
-MACVLAN CGROUP_NET_PRIO CFS_BANDWIDTH CGROUP_PIDS"
+# BRIDGE/BRIDGE_NETFILTER/MACVLAN/CGROUP_NET_PRIO panicked the EMUI kernel
+# during the safe2 bisect; CFS_BANDWIDTH and SYSVIPC are still untested.
+forbidden="SYSVIPC BRIDGE BRIDGE_NETFILTER MACVLAN CGROUP_NET_PRIO \
+CFS_BANDWIDTH CGROUP_PIDS"
 
 missing=0
 for sym in $required; do
@@ -39,7 +42,9 @@ for sym in $required; do
 	fi
 done
 for sym in $forbidden; do
-	if ! grep -qx "# CONFIG_${sym} is not set" out/.config; then
+	# A symbol that is not mentioned at all is off too: Kconfig removes some
+	# options when their dependency (for example BRIDGE) is disabled.
+	if grep -qE "^CONFIG_${sym}=[ym]$" out/.config; then
 		echo "ABI-risky option must stay off: CONFIG_${sym}" >&2
 		missing=1
 	fi
