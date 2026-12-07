@@ -22,15 +22,25 @@ make ARCH=arm64 O=out "$defconfig"
 make ARCH=arm64 O=out HOSTCFLAGS=-fcommon -j"$jobs"
 
 # Refuse to pack an image whose resolved config lost a required option.
-required="NAMESPACES PID_NS UTS_NS IPC_NS NET_NS USER_NS SYSVIPC POSIX_MQUEUE \
-CGROUPS CGROUP_DEVICE CGROUP_FREEZER CGROUP_NET_PRIO MEMCG CFS_BANDWIDTH \
-DEVTMPFS OVERLAY_FS TMPFS_XATTR VETH BRIDGE NETFILTER NF_NAT \
-IP_NF_TARGET_MASQUERADE IP6_NF_NAT MACVLAN BLK_DEV_LOOP EXT4_FS"
+# Only ABI-safe options are required: EMUI loads prebuilt vendor modules, so
+# anything that resizes task_struct/struct page/struct sock/net_device must
+# stay off (see docs/DROIDSPACES_NOVA3I.md).
+required="NAMESPACES PID_NS UTS_NS IPC_NS POSIX_MQUEUE USER_NS \
+CGROUPS CGROUP_DEVICE CGROUP_FREEZER DEVTMPFS OVERLAY_FS TMPFS_XATTR \
+NETFILTER NF_NAT IP_NF_TARGET_MASQUERADE IP6_NF_NAT BLK_DEV_LOOP EXT4_FS"
+forbidden="SYSVIPC MEMCG MEMCG_SWAP NET_NS VETH BRIDGE BRIDGE_NETFILTER \
+MACVLAN CGROUP_NET_PRIO CFS_BANDWIDTH CGROUP_PIDS"
 
 missing=0
 for sym in $required; do
 	if ! grep -qx "CONFIG_${sym}=y" out/.config; then
 		echo "missing kernel option: CONFIG_${sym}" >&2
+		missing=1
+	fi
+done
+for sym in $forbidden; do
+	if ! grep -qx "# CONFIG_${sym} is not set" out/.config; then
+		echo "ABI-risky option must stay off: CONFIG_${sym}" >&2
 		missing=1
 	fi
 done
